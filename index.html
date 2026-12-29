@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OFDM receiver in fixed point</title>
+<meta name="description" content="An 802.11a-style OFDM receiver in Python, converted to fixed point block by block, with diagrams, number formats and simulation results.">
+<style>
+:root { --ink:#191919; --muted:#5c5c5c; --line:#e2e2e2; --soft:#f6f7f8; --green:#007a62; --blue:#1c62b5; }
+* { box-sizing:border-box; }
+html { scroll-behavior:smooth; scroll-padding-top:4rem; }
+body { margin:0; color:var(--ink); background:#fff; font:17px/1.6 Roboto, system-ui, -apple-system, "Segoe UI", Arial, sans-serif; }
+a { color:var(--blue); }
+nav { position:sticky; top:0; z-index:1; background:#fff; border-bottom:1px solid var(--line); }
+nav div { max-width:1040px; margin:auto; padding:.7rem 1.25rem; display:flex; gap:1.4rem; overflow-x:auto; white-space:nowrap; font-size:.95rem; }
+nav a { color:var(--ink); text-decoration:none; }
+nav a:hover { text-decoration:underline; }
+nav a:last-child { margin-left:auto; color:var(--blue); }
+main { max-width:1040px; margin:auto; padding:0 1.25rem 4rem; }
+header { padding:3.2rem 0 1rem; }
+h1 { font-size:clamp(1.9rem,5vw,2.8rem); line-height:1.15; margin:0 0 .8rem; text-wrap:balance; }
+h2 { font-size:1.65rem; margin:3.6rem 0 .6rem; line-height:1.25; }
+h3 { font-size:1.15rem; margin:2.2rem 0 .4rem; }
+p, li { max-width:72ch; }
+.lead { font-size:1.15rem; color:var(--muted); margin:0; }
+.facts { display:grid; grid-template-columns:repeat(auto-fit,minmax(210px,1fr)); gap:1.5rem; margin:2rem 0 0; padding:1.4rem 0; border-block:1px solid var(--line); }
+.facts dt { font-size:1.9rem; font-weight:700; line-height:1.2; }
+.facts dd { margin:.2rem 0 0; color:var(--muted); font-size:.95rem; }
+figure { margin:1.4rem 0 2rem; }
+figure img { display:block; width:100%; height:auto; border:1px solid var(--line); border-radius:8px; background:#fff; padding:.8rem; }
+figure.narrow { max-width:760px; }
+figcaption { color:var(--muted); font-size:.95rem; margin-top:.5rem; max-width:72ch; }
+.pair { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr)); gap:0 1.5rem; }
+.scroll { overflow-x:auto; }
+table { border-collapse:collapse; margin:1rem 0 1.4rem; font-size:.97rem; min-width:min(100%,560px); }
+th, td { text-align:left; padding:.45rem 1.4rem .45rem 0; border-bottom:1px solid var(--line); vertical-align:top; }
+th { color:var(--muted); font-weight:600; }
+.fxp { color:var(--green); font-weight:700; }
+code { font:.9em ui-monospace, Menlo, Consolas, monospace; background:var(--soft); padding:.1em .3em; border-radius:4px; }
+pre { background:var(--soft); border:1px solid var(--line); border-radius:8px; padding:1rem; overflow-x:auto; line-height:1.5; }
+pre code { background:none; padding:0; }
+footer { border-top:1px solid var(--line); margin-top:3.5rem; padding-top:1rem; color:var(--muted); font-size:.95rem; }
+</style>
+</head>
+<body>
+<nav><div>
+  <a href="#receiver">Receiver</a>
+  <a href="#detector">Packet detector</a>
+  <a href="#cordic">Frequency offset</a>
+  <a href="#results">Results</a>
+  <a href="#run">Run it</a>
+  <a href="https://github.com/hariprasad-sankar/End_to_end_OFDM_RX">GitHub</a>
+</div></nav>
+<main>
+<header>
+  <h1>An OFDM receiver, converted to fixed point block by block</h1>
+  <p class="lead">An 802.11a-style link in Python: an access point sends a packet, a channel adds noise and a frequency offset, and a station recovers the bits. Each receiver block is moved from floating point to a bit-accurate fixed-point model, and checked against the original.</p>
+  <dl class="facts">
+    <div><dt>2 of 12</dt><dd>receiver blocks in fixed point so far</dd></div>
+    <div><dt>5 bits</dt><dd>at the packet detector's input, for I and Q each</dd></div>
+    <div><dt>0.3 dB</dt><dd>more SINR needed than floating point, for the same detection rate</dd></div>
+    <div><dt>0.9%</dt><dd>of packets lost by the full receiver at 10 dB SINR</dd></div>
+  </dl>
+</header>
+
+<section id="receiver">
+<h2>The receiver</h2>
+<p>A packet starts with two known training sequences: a short one (STS), which repeats every 16 samples, and a long one (LTS), which repeats once after 64. The receiver uses them to find the packet, correct the frequency offset and estimate the channel.</p>
+<figure><a href="design/diagrams/receiver_block_diagram.png"><img src="design/diagrams/receiver_block_diagram.png" width="4734" height="4590" alt="Block diagram of the receiver in four parts: find the packet, rough frequency correction and exact start, fine frequency correction and channel estimate, and decoding of the data symbols."></a>
+<figcaption>The whole receiver. Colors show which part of the packet each step uses. Select any figure to enlarge it.</figcaption></figure>
+<div class="scroll"><table>
+<thead><tr><th>Block</th><th>What it does</th><th>Arithmetic</th></tr></thead>
+<tbody>
+<tr><td>AGC</td><td>Scales the signal to rms 0.25</td><td>Float</td></tr>
+<tr><td><a href="#detector">Packet detection</a></td><td>Finds the rough start from the STS</td><td class="fxp">Fixed point</td></tr>
+<tr><td><a href="#cordic">Rough frequency offset</a></td><td>Angle of the detector's correlation, with CORDIC</td><td class="fxp">Fixed point</td></tr>
+<tr><td>Rough correction</td><td>Turns every sample back by that offset</td><td>Float (next)</td></tr>
+<tr><td>Fine sync</td><td>Matches the known LTS to find the exact start</td><td>Float</td></tr>
+<tr><td>Fine frequency offset</td><td>Compares the two LTS symbols</td><td>Float</td></tr>
+<tr><td>Fine correction</td><td>Removes the offset that is left</td><td>Float</td></tr>
+<tr><td>Channel estimate</td><td>Averages both LTS symbols, one value per subcarrier</td><td>Float</td></tr>
+<tr><td>FFT</td><td>Drops the cyclic prefix and takes 64 points</td><td>Float</td></tr>
+<tr><td>Equalizer</td><td>Divides by the channel estimate</td><td>Float</td></tr>
+<tr><td>Pilot tracking</td><td>Undoes the rotation left in each symbol</td><td>Float</td></tr>
+<tr><td>Bit decision</td><td>BPSK: 1 if the real part is above 0</td><td>Float</td></tr>
+</tbody></table></div>
+</section>
+
+<section id="detector">
+<h2>Block 1: packet detector</h2>
+<p>The detector compares each sample with the one 16 samples earlier. During the STS they match, so their correlation <code>|r|</code> is about as large as the energy <code>e</code>. A packet is declared when <code>|r| / e &gt; 0.707</code> for 32 samples in a row.</p>
+<p>Because 0.707 is the square root of 1/2, the test becomes <code>2·|r|² &gt; e²</code>. That needs no square root and no divider.</p>
+<figure><a href="design/diagrams/packet_detector_fxp.png"><img loading="lazy" src="design/diagrams/packet_detector_fxp.png" width="4614" height="2700" alt="Fixed-point packet detector with the number format of each signal."></a>
+<figcaption>The fixed-point detector. Qm.n has m integer bits, including the sign, and n fraction bits.</figcaption></figure>
+<div class="scroll"><table>
+<thead><tr><th>Signal</th><th>Format</th><th>Bits</th><th>Largest value</th></tr></thead>
+<tbody>
+<tr><td>x, input (I and Q each)</td><td>Q1.4</td><td>5</td><td>0.9375</td></tr>
+<tr><td>p, q, products</td><td>Q2.8</td><td>10</td><td>1.76</td></tr>
+<tr><td>sums of 16 products</td><td>Q6.8</td><td>14</td><td>28.125</td></tr>
+<tr><td>r, e, rounded sums</td><td>Q6.6</td><td>12</td><td>28.125</td></tr>
+<tr><td>|r|², e²</td><td>Q11.6</td><td>17</td><td>791.02</td></tr>
+<tr><td>2·|r|²</td><td>Q12.6</td><td>18</td><td>1582.03</td></tr>
+</tbody></table></div>
+<figure><a href="results/plots/detector_sweep.png"><img loading="lazy" src="results/plots/detector_sweep.png" alt="Packets detected against SINR for floating point, 5-bit and 4-bit inputs."></a>
+<figcaption>Detection rate against SINR, with 3000 packets per point. The fifth input bit closes most of the gap to floating point.</figcaption></figure>
+<div class="pair">
+<figure><a href="results/plots/design_rounding.png"><img loading="lazy" src="results/plots/design_rounding.png" alt="Packets detected against the angle of r, for three rounding methods."></a>
+<figcaption>Rounding once, after the sum, works at every frequency offset. Rounding or truncating each product misses more packets at some offsets.</figcaption></figure>
+<figure><a href="results/plots/design_threshold.png"><img loading="lazy" src="results/plots/design_threshold.png" alt="Packets detected with thresholds of 0.75 and 0.707."></a>
+<figcaption>A threshold of 0.707 finds more weak packets than 0.75, and gave no false alarms in 24 million noise samples.</figcaption></figure>
+</div>
+</section>
+
+<section id="cordic">
+<h2>Block 2: rough frequency offset</h2>
+<p>The two radios never run at exactly the same frequency, so the received signal keeps turning. The angle of the detector's <code>r</code> shows how far it turns in 16 samples. CORDIC finds that angle in 7 steps, using only shifts and additions: it turns the point towards the x-axis and adds up the turns.</p>
+<figure class="narrow"><a href="design/diagrams/rough_offset_fxp.png"><img loading="lazy" src="design/diagrams/rough_offset_fxp.png" width="3867" height="3840" alt="Fixed-point rough frequency offset: take r from the detector, repeat one CORDIC step 7 times, then change the sign and divide by 16."></a>
+<figcaption>The block reuses the detector's result, so it needs no multipliers of its own.</figcaption></figure>
+<div class="scroll"><table>
+<thead><tr><th>Signal</th><th>Format</th><th>Bits</th><th>Largest value</th></tr></thead>
+<tbody>
+<tr><td>r (I and Q each), y</td><td>Q6.6</td><td>12</td><td>28.125</td></tr>
+<tr><td>x, which grows by 1.65</td><td>Q7.6</td><td>13</td><td>46.3</td></tr>
+<tr><td>z, the angle in degrees</td><td>Q8.6</td><td>14</td><td>99.0</td></tr>
+</tbody></table></div>
+<div class="pair">
+<figure><a href="results/plots/cordic_steps.png"><img loading="lazy" src="results/plots/cordic_steps.png" alt="Offset error against the number of CORDIC steps."></a>
+<figcaption>After 7 steps, nearly all of the error comes from noise.</figcaption></figure>
+<figure><a href="results/plots/cordic_products.png"><img loading="lazy" src="results/plots/cordic_products.png" alt="Offset error against the number of products added."></a>
+<figcaption>Adding more products would lower the error, if it is ever needed.</figcaption></figure>
+</div>
+<figure><a href="results/plots/cordic_receiver.png"><img loading="lazy" src="results/plots/cordic_receiver.png" alt="Largest offset error and packet loss against SINR, with the fixed-point and floating-point estimates."></a>
+<figcaption>The estimate is less accurate than the floating-point one, but the packet loss is the same: the fine estimate corrects whatever is left, up to 156 kHz.</figcaption></figure>
+</section>
+
+<section id="results">
+<h2>Full receiver</h2>
+<p>A packet counts as lost if it is missed or if any of its 4176 bits is wrong. There is no error correction coding. The receiver loses 0.9% of packets at 10 dB SINR and 8.6% at 9 dB.</p>
+<figure><a href="results/plots/sinr_sweep.png"><img loading="lazy" src="results/plots/sinr_sweep.png" alt="Detection rate, bit error rate and packet loss against SINR."></a>
+<figcaption>Detection, bit errors and packet loss against SINR, with 1000 packets per point.</figcaption></figure>
+<figure><a href="results/plots/tracking_sweep.png"><img loading="lazy" src="results/plots/tracking_sweep.png" alt="Bit error rate after each of four receiver fixes."></a>
+<figcaption>Four fixes brought the bit error rate to within about 0.5 dB of theory: a better frequency estimate, pilot tracking, both LTS symbols for the channel, and the exact start.</figcaption></figure>
+<figure><a href="results/plots/sync_sweep.png"><img loading="lazy" src="results/plots/sync_sweep.png" alt="Where the packet start lands, and packet errors against the frequency offset."></a>
+<figcaption>The receiver works at every frequency offset that 802.11a allows, up to 232 kHz between two radios.</figcaption></figure>
+<h3>What is not modeled yet</h3>
+<ul>
+<li>Multipath and interference. The channel has noise, a phase and a frequency offset.</li>
+<li>A real AGC. The present one is told where the packet starts.</li>
+</ul>
+</section>
+
+<section id="run">
+<h2>Run it</h2>
+<p>You need Python 3 with NumPy. The figures also need matplotlib, and the tests need pytest.</p>
+<pre><code>git clone https://github.com/hariprasad-sankar/End_to_end_OFDM_RX.git
+cd End_to_end_OFDM_RX
+
+python main.py --fxp            # one packet, with the fixed-point blocks
+python main.py --fxp --sinr 10  # at 10 dB SINR
+python -m sweeps.sinr           # detection, bit errors and packet loss
+python -m sweeps.cordic         # the CORDIC studies
+python -m pytest tests          # checks</code></pre>
+<h3>Where things are</h3>
+<div class="scroll"><table>
+<thead><tr><th>Folder</th><th>Contents</th></tr></thead>
+<tbody>
+<tr><td><code>wifi_phy/</code></td><td>The link: transmitter, channel, receiver and the fixed-point blocks</td></tr>
+<tr><td><code>sweeps/</code></td><td>The simulations behind every plot on this page</td></tr>
+<tr><td><code>design/</code></td><td>The <a href="https://github.com/hariprasad-sankar/End_to_end_OFDM_RX/blob/main/design/fixed_point_design.md">design document</a> and editable diagrams</td></tr>
+<tr><td><code>results/</code></td><td>Plots, and their data as CSV</td></tr>
+<tr><td><code>tests/</code></td><td>Checks for the link and the fixed-point blocks</td></tr>
+<tr><td><code>matlab/</code></td><td>The original MATLAB version</td></tr>
+</tbody></table></div>
+</section>
+<footer>The <a href="https://github.com/hariprasad-sankar/End_to_end_OFDM_RX/blob/main/design/fixed_point_design.md">design document</a> has the full reasoning and test conditions behind each choice.</footer>
+</main>
+</body>
+</html>

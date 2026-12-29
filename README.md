@@ -3,6 +3,8 @@
 End-to-end 802.11-style OFDM link with channel effects: an AP transmits a packet, a
 channel impairs it, and a STA receives it.
 
+**Project page:** https://hariprasad-sankar.github.io/End_to_end_OFDM_RX/
+
 ## Run
 
 Needs Python 3 with NumPy, plus matplotlib for `--plot`.
@@ -64,5 +66,6 @@ All figures are in [`results/plots`](results/plots), and the
 | **`results/`** | **Output of the sweeps** |
 | `results/plots/` | Figures |
 | `results/data/` | The numbers behind them, as CSV |
+| `index.html` | The project page |
 | `tests/` | Checks for the link and the fixed-point detector |
 | `matlab/` | Original MATLAB version; run `main.m` from that folder |
