@@ -43,11 +43,10 @@ def _round_off(v, shift):
     return (v + (1 << (shift - 1))) >> shift if shift > 0 else v
 
 
-def packet_detection_fxp(x, x_frac=X_FRAC, r_frac=R_FRAC):
-    """Return (detected, r2, e2, passed) for AGC output x (full scale +-1).
+def window_sums(x, x_frac=X_FRAC, r_frac=R_FRAC):
+    """Return (r_re, r_im, e) for every window, as integers with r_frac fraction bits.
 
-    detected is the first index of the first RUN passes in a row, or None, with the
-    same indexing as packet_detection(). r2 and e2 are Q11.6 integers.
+    r[n] is the sum of x[k+16] conj(x[k]) for k = n..n+15, and e[n] is the energy.
     """
     xi, xq = quantize(x, x_frac)
     i, q, i16, q16 = xi[WINDOW:], xq[WINDOW:], xi[:-WINDOW], xq[:-WINDOW]
@@ -67,10 +66,19 @@ def packet_detection_fxp(x, x_frac=X_FRAC, r_frac=R_FRAC):
         total = _fits(np.convolve(v, ones, "valid")[:-2], 6 + p_frac, f"sum of {name}")
         return _fits(_round_off(total, p_frac - r_frac), 6 + r_frac, name)
 
-    r_re, r_im, e = window_sum(p_re, "r"), window_sum(p_im, "r"), window_sum(energy, "e")
+    return window_sum(p_re, "r"), window_sum(p_im, "r"), window_sum(energy, "e")
+
+
+def packet_detection_fxp(x, x_frac=X_FRAC, r_frac=R_FRAC):
+    """Return (detected, r2, e2, passed) for AGC output x (full scale +-1).
+
+    detected is the first index of the first RUN passes in a row, or None, with the
+    same indexing as packet_detection(). r2 and e2 are Q11.6 integers.
+    """
+    r_re, r_im, e = window_sums(x, x_frac, r_frac)
 
     # Squares, rounded from 2 * r_frac fraction bits to SQ_FRAC
-    shift = 2 * r_frac - SQ_FRAC
+    shift = 2 * min(r_frac, 2 * x_frac) - SQ_FRAC
     r2 = _fits(_round_off(r_re * r_re + r_im * r_im, shift), 11 + SQ_FRAC, "|r|^2")
     e2 = _fits(_round_off(e * e, shift), 11 + SQ_FRAC, "e^2")
 

@@ -129,7 +129,10 @@ def test_any_80211_frequency_offset_works():
             bits = ap.random_bits()
             samples = channel.packet_transmission(ap.send(bits))
             result = STA(fxp).receive(samples, bits.size // N_SD, channel.packet_start)
-            assert abs(result.rough_f - cfo) < 25 / 20e3
+            if fxp:  # one sum of 16, and CORDIC stops at 99 degrees = 344 kHz
+                assert abs(result.rough_f * 20e3 - np.clip(khz, -344, 344)) < 60
+            else:
+                assert abs(result.rough_f - cfo) < 25 / 20e3
             assert abs(result.delta_f - cfo) < 3 / 20e3
             assert result.edge == channel.packet_start
             assert np.array_equal(result.bits, bits)

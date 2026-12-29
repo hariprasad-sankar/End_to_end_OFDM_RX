@@ -1,6 +1,6 @@
 # Fixed-point packet detector: design document
 
-**Status:** implemented as a bit-accurate Python model in `wifi_phy/packet_detection_fxp.py`, with checks in `tests/`.
+**Status:** implemented as bit-accurate Python models in `wifi_phy/packet_detection_fxp.py` and `wifi_phy/cordic.py`, with checks in `tests/`.
 **Reference:** `packet_detection()` in `wifi_phy/packet_detection.py` (floating point).
 
 **Contents**
@@ -14,18 +14,19 @@
 - [3. How it works](#sec-7)
 - [4. Number formats](#sec-8)
 - [5. Why these choices](#sec-9)
-- [6. Simulation setup](#sec-10)
-- [7. Results](#sec-11)
-  - [Detection rate against SINR](#sec-12)
-  - [Effect of padding](#sec-13)
-  - [Where to round](#sec-14)
-  - [Effect of the input level](#sec-15)
-  - [Choice of threshold](#sec-16)
-  - [Full receiver](#sec-17)
-  - [Start and frequency offset](#sec-18)
-  - [Other checks](#sec-19)
-  - [Limits of this analysis](#sec-20)
-- [8. Open items](#sec-21)
+- [6. Rough frequency offset](#sec-10)
+- [7. Simulation setup](#sec-11)
+- [8. Results](#sec-12)
+  - [Detection rate against SINR](#sec-13)
+  - [Effect of padding](#sec-14)
+  - [Where to round](#sec-15)
+  - [Effect of the input level](#sec-16)
+  - [Choice of threshold](#sec-17)
+  - [Full receiver](#sec-18)
+  - [Start and frequency offset](#sec-19)
+  - [Other checks](#sec-20)
+  - [Limits of this analysis](#sec-21)
+- [9. Open items](#sec-22)
 
 <a id="sec-1"></a>
 
@@ -38,6 +39,7 @@
 - Products are added at full precision and rounded once, after the 16-sample sum. Rounding each product first makes the result depend on the frequency offset.
 - The number of idle samples before the packet makes little difference, from 0 to 1000 samples.
 - **The full receiver loses 0.9% of packets at 10 dB SINR and 8.6% at 9 dB.** It works at any frequency offset that 802.11a allows.
+- The rough frequency offset is in fixed point too. It reuses the detector's `r` and finds its angle with a 7-step CORDIC, without changing the packet loss.
 
 <a id="sec-2"></a>
 
@@ -47,7 +49,7 @@
 
 ### Receiver overview
 
-[Figure 1](#fig-1) shows the whole receiver. This document designs the packet detection block. The STS is 10 repeats of 16 samples and has no cyclic prefix (CP). The 160 samples of the LTS include its 32-sample CP, and the 80 samples of each data symbol include its 16-sample CP.
+[Figure 1](#fig-1) shows the whole receiver. This document designs the packet detection block and the rough frequency offset that uses its output. The STS is 10 repeats of 16 samples and has no cyclic prefix (CP). The 160 samples of the LTS include its 32-sample CP, and the 80 samples of each data symbol include its 16-sample CP.
 
 <a id="fig-1"></a>
 ![Receiver block diagram](diagrams/receiver_block_diagram.png)
@@ -58,14 +60,14 @@
 
 ### What each step does
 
-Only packet detection is in fixed point design. Every other step is still floating point.
+Packet detection and the rough frequency offset are in fixed point. Every other step, including the correction itself, is still floating point.
 
 1. **AGC:** measures the average STS power and scales the samples to rms 0.25.
 2. **Packet detection (STS):** finds the rough start, by comparing each sample with the one 16 samples earlier.
-3. **Rough frequency offset (STS):** measures how much the phase turns from one 16-sample STS copy to the next, using the 5 copies that follow the detector's decision. Every sample is then turned back by that amount.
+3. **Rough frequency offset (STS):** measures how much the phase turns from one 16-sample STS copy to the next, as the angle of the detector's `r`. Every sample, in the LTS and the data, is then turned back by that amount.
 4. **Fine sync (LTS):** tries shifts of up to 20 samples around the rough start, and correlates the received LTS with a clean local copy. The largest peak is the start.
 5. **Back off:** start 3 samples earlier than that. Starting late causes errors, while the cyclic prefix absorbs a small early start.
-6. **Fine frequency offset (LTS):** measures how much the phase turns between the two LTS symbols, which are 64 samples apart, and corrects what the rough step left.
+6. **Fine frequency offset (LTS):** measures how much the phase turns between the two LTS symbols, which are 64 samples apart, and corrects what the rough step left, in the LTS and the data.
 7. **Channel estimate (LTS):** averages the two LTS symbols, takes the FFT, and divides by the known LTS. This gives one value of H per subcarrier.
 8. **Equalize (data symbols):** removes the 16-sample cyclic prefix, takes the FFT, and divides by H.
 9. **Pilot tracking:** measures the rotation left in each symbol from its 4 pilots, and turns the symbol back.
@@ -148,12 +150,37 @@ Qm.n has m integer bits **including the sign bit** and n fraction bits. [Table 1
 
 <a id="sec-10"></a>
 
-## 6. Simulation setup
+## 6. Rough frequency offset
 
-An AP sends a packet through a channel to a STA. [Table 2](#tab-2) lists the levels.
+The rough frequency offset is also in fixed point, and it adds no multipliers. The detector's `r` already holds what is needed: every product `x[n] · conj(x[n-16])` turns by the same angle, which is 16 times the frequency offset per sample.
+
+1. Wait 32 samples after the detector declares a packet, so every sample in the sum is inside the STS.
+2. Take `r` from the detector, in Q6.6.
+3. Find its angle with CORDIC: turn the point (x, y) towards the x-axis in 7 steps, and add up the turns in z. Step i turns by atan(2^-i), which needs only shifts and additions. The sign of y sets the direction.
+4. Divide the angle by 16 to get the phase turn per sample. This is a 4-bit shift.
 
 <a id="tab-2"></a>
-**Table 2.** Signal levels and settings
+**Table 2.** Number formats in the CORDIC
+
+| Signal | Format | Bits | Largest possible value | Reason |
+|---|---|---|---|---|
+| r (I and Q each), y | Q6.6 | 12 | 28.125 | y only shrinks |
+| x | Q7.6 | 13 | 46.3 | x grows by 1.65 |
+| z (degrees) | Q8.6 | 14 | 99.0 | the sum of all 7 turns |
+| direction | – | 1 | – | the sign of y |
+
+- **Range:** CORDIC reaches ±99 degrees, which is ±344 kHz. 802.11a allows up to 232 kHz, or 67 degrees, which leaves room for noise.
+- **Accuracy:** at 9 dB SINR, the error is typically 19 kHz, and the worst seen in about 10,000 packets was 76 kHz. An exact angle gives the same 19 kHz, so noise causes nearly all of it. More than 7 steps does not help.
+- **Effect on the receiver:** none. The fine offset measures whatever the rough one leaves, up to 156 kHz, so the total is the same. In 11,200 packets at each of 8, 9 and 10 dB, the packet loss equals that of a floating-point estimate from 5 STS copies.
+
+<a id="sec-11"></a>
+
+## 7. Simulation setup
+
+An AP sends a packet through a channel to a STA. [Table 3](#tab-3) lists the levels.
+
+<a id="tab-3"></a>
+**Table 3.** Signal levels and settings
 
 | Item | Setting |
 |---|---|
@@ -169,11 +196,11 @@ An AP sends a packet through a channel to a STA. [Table 2](#tab-2) lists the lev
 - In dBm at the antenna, assuming 20 MHz and a 10 dB noise figure: thermal noise is −101 dBm, and the receiver adds 10 dB, which gives −91 dBm. A 10 dB SINR is then a −81 dBm signal.
 - The AGC is ideal: it is told where the STS is, and its gain applies from the first sample. The power it measures includes the noise.
 
-<a id="sec-11"></a>
-
-## 7. Results
-
 <a id="sec-12"></a>
+
+## 8. Results
+
+<a id="sec-13"></a>
 
 ### Detection rate against SINR
 
@@ -186,7 +213,7 @@ An AP sends a packet through a channel to a STA. [Table 2](#tab-2) lists the lev
 
 At 1 dB and below, almost no packet is found. That limit comes mainly from the threshold, since floating point has it too.
 
-<a id="sec-13"></a>
+<a id="sec-14"></a>
 
 ### Effect of padding
 
@@ -199,7 +226,7 @@ At 1 dB and below, almost no packet is found. That limit comes mainly from the t
 
 Starting slightly early is expected, because the test passes just before the window is completely inside the STS. Fine sync corrects it later.
 
-<a id="sec-14"></a>
+<a id="sec-15"></a>
 
 ### Where to round
 
@@ -214,7 +241,7 @@ The sums need to lose 2 fraction bits. [Figure 6](#fig-6) compares doing this on
 - **Rounding after the sum** makes only one small error, so the angle does not matter.
 - **In noise alone,** 13.9 samples in 10,000 pass the test with rounding after the sum, against 15.6 for float, 21 for rounding each product and 103 for truncating each product.
 
-<a id="sec-15"></a>
+<a id="sec-16"></a>
 
 ### Effect of the input level
 
@@ -227,7 +254,7 @@ The sums need to lose 2 fraction bits. [Figure 6](#fig-6) compares doing this on
 
 A level that is too low costs much more than one that is too high. Below about 0.1, `|r|²` and `e²` are so small that rounding them to 6 fraction bits leaves almost nothing to compare.
 
-<a id="sec-16"></a>
+<a id="sec-17"></a>
 
 ### Choice of threshold
 
@@ -242,7 +269,7 @@ A level that is too low costs much more than one that is too high. Below about 0
 - **False alarms:** none in 24 million noise samples or 18 million samples of WiFi data symbols, with either threshold. The longest run of passes was 16 with 0.707 and 15 with 0.75, and a packet needs 32.
 - **Sensitivity:** 802.11a allows at most 10% packet loss at −82 dBm at its lowest rate. With a 10 dB noise figure, the detector now misses about 4% there, against 16% with 0.75.
 
-<a id="sec-17"></a>
+<a id="sec-18"></a>
 
 ### Full receiver
 
@@ -253,7 +280,7 @@ A level that is too low costs much more than one that is too high. Below about 0
 
 **Figure 9.** Detection, bit error rate and packet loss of the full receiver
 
-Everything after detection is the same floating-point code for both detectors, so their bit error rates are close. At 10 dB, this design loses 0.9% of packets, and nearly all of those are missed detections.
+Apart from the rough frequency offset, everything after detection is the same floating-point code for both, so their bit error rates are close. At 10 dB, this design loses 0.9% of packets, and nearly all of those are missed detections.
 
 [Figure 10](#fig-10) shows what each of the four receiver fixes contributes, with 2000 packets per point and the fixed-point detector.
 
@@ -269,7 +296,7 @@ Everything after detection is the same floating-point code for both detectors, s
 - **Fine sync:** with the exact start, no FFT block takes in samples of a neighboring symbol. At 9 dB, this cuts the bit error rate from 0.5e-4 to 0.12e-4.
 - **Remaining gap to theory:** about 0.5 dB, mainly from the noise still in H.
 
-<a id="sec-18"></a>
+<a id="sec-19"></a>
 
 ### Start and frequency offset
 
@@ -284,9 +311,9 @@ Everything after detection is the same floating-point code for both detectors, s
 - **Now:** the received LTS is compared with a clean copy, which matches at one position only. The copy has no frequency offset, so the received signal has to be corrected first, using the STS.
 - **Why the rough start is enough for this correction:** the STS repeats every 16 samples, so the phase turns by the same amount per copy anywhere inside it.
 - **Range:** the LTS alone can measure up to 156 kHz, because its symbols are 64 samples apart. The STS copies are 16 apart, which raises this to 625 kHz. 802.11a allows up to 232 kHz between two radios (20 ppm each at 5.8 GHz).
-- **Timing in hardware:** the detector decides about 60 samples into the STS. The 5 copies take 80 more, so they fit before the STS ends, even when the detection is up to 16 samples late.
+- **Timing in hardware:** the detector decides about 60 samples into the STS, and `r` is taken 32 samples later. That leaves room before the STS ends, even when the detection is up to 16 samples late.
 
-<a id="sec-19"></a>
+<a id="sec-20"></a>
 
 ### Other checks
 
@@ -294,7 +321,7 @@ Everything after detection is the same floating-point code for both detectors, s
 - **Overflow:** none. With every sample at the clip limit, `|r|²` and `e²` reach exactly the largest value in [Table 1](#tab-1).
 - **Hardware match:** a separate sample-by-sample version, with running sums and a counter, gives the same result on all 300 test packets, with both 4-bit and 5-bit inputs.
 
-<a id="sec-20"></a>
+<a id="sec-21"></a>
 
 ### Limits of this analysis
 
@@ -303,9 +330,9 @@ Everything after detection is the same floating-point code for both detectors, s
 - [Figure 4](#fig-4) and [Figure 9](#fig-9) use one fixed channel phase, and the other figures use a random phase for each packet. At 12 dB both give nearly the same detection rates.
 - The false alarm tests use random noise and WiFi data symbols, not other kinds of interference. A steady tone looks periodic, so it could trigger the detector at any threshold.
 
-<a id="sec-21"></a>
+<a id="sec-22"></a>
 
-## 8. Open items
+## 9. Open items
 
 1. **Multipath:** add echoes to the channel. The largest correlation peak may then be a later path, and echoes use up part of the cyclic prefix.
 2. **Interference:** test false alarms and detection with interference, such as steady tones and Bluetooth.

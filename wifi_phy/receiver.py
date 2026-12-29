@@ -4,8 +4,10 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from .cordic import FRAC as ANGLE_FRAC
+from .cordic import compute_angle_fxp
 from .packet_detection import packet_detection
-from .packet_detection_fxp import packet_detection_fxp
+from .packet_detection_fxp import R_FRAC, packet_detection_fxp, window_sums
 from .params import (
     ACTIVE_BINS, DATA_BINS, L_SEQ, N_CP, N_FFT, N_LTS, N_LTS_GUARD, N_STS, N_SYM, PILOT,
     PILOT_BINS, TX_SCALE, to_fft_order,
@@ -125,10 +127,28 @@ class Receiver:
         2 pi 16 delta_f. This holds anywhere in the STS, so the detected start does not
         have to be exact. Works up to +-1/32 cycles/sample.
         """
+        if self.fxp:
+            return self.rough_freq_est_fxp(rx, detected)
         first = detected + STS_WAIT
         sts = rx[first : first + STS_COPIES * STS_LEN]
         r = np.sum(sts[:-STS_LEN] * sts[STS_LEN:].conj())
         return np.angle(r) / (2 * np.pi * STS_LEN)
+
+    def rough_freq_est_fxp(self, rx, detected):
+        """The fixed-point version. It adds no multipliers: it takes the detector's own r,
+        32 samples after the detector fires, and gets its angle with CORDIC.
+
+        That r is one sum of 16 products, so it is noisier than the 5 copies above, but
+        well within what fine sync and the fine estimate can handle. CORDIC reaches +-99
+        degrees, which is +-340 kHz. The detector conjugates the older sample, so the
+        sign is opposite.
+        """
+        r_re, r_im, _ = window_sums(rx)
+        n = detected + STS_WAIT
+        if n >= r_re.size:
+            raise RuntimeError("packet runs past the end of the received samples")
+        angle = compute_angle_fxp(complex(r_re[n], r_im[n]) / 2**R_FRAC)
+        return -angle / 2**ANGLE_FRAC / 360 / STS_LEN
 
     def packet_sync(self, rx, coarse_start):
         """Refine the detected start. Return (edge, shifts, metric).

@@ -48,6 +48,7 @@ All figures are in [`results/plots`](results/plots), and the
 | `wifi_phy/receiver.py` | `Receiver`: AGC, detection, rough frequency offset, fine sync, fine frequency offset, channel estimate, demodulation, pilot tracking |
 | `wifi_phy/packet_detection.py` | Floating-point packet detector |
 | `wifi_phy/packet_detection_fxp.py` | Fixed-point packet detector |
+| `wifi_phy/cordic.py` | Angle of a complex number with CORDIC, in floating and fixed point; gives the fixed-point rough frequency offset |
 | `wifi_phy/params.py` | Signal format shared by transmitter and receiver |
 | `wifi_phy/plots.py` | Figures of `main.py` |
 | **`sweeps/`** | **Simulations behind the results; run with `python -m sweeps.<name>`** |
