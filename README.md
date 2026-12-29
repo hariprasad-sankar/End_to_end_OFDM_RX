@@ -31,7 +31,7 @@ The full receiver loses 0.9% of packets at 10 dB SINR and 8.6% at 9 dB.
 ![Detection, bit error rate and packet loss](results/plots/sinr_sweep.png)
 
 All figures are in [`results/plots`](results/plots), and the
-[design document](design/packet_detector_fxp_design.md) explains them.
+[design document](design/fixed_point_design.md) explains them.
 
 ![Receiver block diagram](design/diagrams/receiver_block_diagram.png)
 
@@ -56,9 +56,10 @@ All figures are in [`results/plots`](results/plots), and the
 | `sweeps/detector.py` | Detection rate of the float, 4-bit and 5-bit detectors over SINR |
 | `sweeps/padding.py` | Start estimate for different numbers of idle samples before the packet |
 | `sweeps/design.py` | Studies behind the detector design: rounding, input level and threshold |
+| `sweeps/cordic.py` | Studies behind the rough frequency offset: CORDIC steps, products added, effect on the receiver |
 | `sweeps/tracking.py` | BER after each receiver fix |
 | `sweeps/sync.py` | Where the packet start lands, and packet errors against the frequency offset |
-| **`design/`** | **[Design document](design/packet_detector_fxp_design.md)** |
+| **`design/`** | **[Design document](design/fixed_point_design.md)** |
 | `design/diagrams/` | Block diagrams as PNG, SVG and editable Excalidraw |
 | **`results/`** | **Output of the sweeps** |
 | `results/plots/` | Figures |

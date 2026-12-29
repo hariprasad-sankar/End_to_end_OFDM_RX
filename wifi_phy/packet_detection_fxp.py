@@ -1,6 +1,6 @@
 """Fixed-point packet detector: a bit-accurate model of packet_detection() in packet_detection.py.
 
-Design and reasons: design/packet_detector_fxp_design.md. Every signal is a signed 2's
+Design and reasons: design/fixed_point_design.md. Every signal is a signed 2's
 complement integer. Qm.n has m integer bits including the sign and n fraction bits,
 so the stored integer is value * 2^n. Formats for the 5-bit input:
 
