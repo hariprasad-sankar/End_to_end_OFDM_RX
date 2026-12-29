@@ -22,7 +22,6 @@ p, li { max-width:72ch; }
 .facts dd { margin:.2rem 0 0; color:var(--muted); font-size:.95rem; }
 figure { margin:1.4rem 0 2rem; }
 figure img { display:block; width:100%; height:auto; border:1px solid var(--line); border-radius:8px; background:#fff; padding:.8rem; }
-figure.narrow { max-width:760px; }
 figcaption { color:var(--muted); font-size:.95rem; margin-top:.5rem; max-width:72ch; }
 .pair { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr)); gap:0 1.5rem; }
 .scroll { overflow-x:auto; }

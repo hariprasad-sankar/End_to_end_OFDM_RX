@@ -32,9 +32,7 @@
 
 <section id="receiver">
 <h2>The receiver</h2>
-<p>A packet starts with two known training sequences: a short one (STS), which repeats every 16 samples, and a long one (LTS), which repeats once after 64. The receiver uses them to find the packet, correct the frequency offset and estimate the channel. In the <a href="flow.html">flow diagram</a>, you can open each block to see what is inside.</p>
-<figure><a href="design/diagrams/receiver_block_diagram.png"><img src="design/diagrams/receiver_block_diagram.png" width="4734" height="4590" alt="Block diagram of the receiver in four parts: find the packet, rough frequency correction and exact start, fine frequency correction and channel estimate, and decoding of the data symbols."></a>
-<figcaption>The whole receiver. Colors show which part of the packet each step uses. Select any figure to enlarge it.</figcaption></figure>
+<p>A packet starts with two known training sequences: a short one (STS), which repeats every 16 samples, and a long one (LTS), which repeats once after 64. The receiver uses them to find the packet, correct the frequency offset and estimate the channel. The <a href="flow.html">flow diagram</a> shows how the blocks connect, and what is inside each one.</p>
 <div class="scroll"><table>
 <thead><tr><th>Block</th><th>What it does</th><th>Arithmetic</th></tr></thead>
 <tbody>
@@ -56,9 +54,8 @@
 <section id="detector">
 <h2>Block 1: packet detector</h2>
 <p>The detector compares each sample with the one 16 samples earlier. During the STS they match, so their correlation <code>|r|</code> is about as large as the energy <code>e</code>. A packet is declared when <code>|r| / e &gt; 0.707</code> for 32 samples in a row.</p>
-<p>Because 0.707 is the square root of 1/2, the test becomes <code>2·|r|² &gt; e²</code>. That needs no square root and no divider.</p>
-<figure><a href="design/diagrams/packet_detector_fxp.png"><img loading="lazy" src="design/diagrams/packet_detector_fxp.png" width="4614" height="2700" alt="Fixed-point packet detector with the number format of each signal."></a>
-<figcaption>The fixed-point detector. Qm.n has m integer bits, including the sign, and n fraction bits.</figcaption></figure>
+<p>Because 0.707 is the square root of 1/2, the test becomes <code>2·|r|² &gt; e²</code>. That needs no square root and no divider. <a href="flow.html#packet-detection">See the block diagram</a>.</p>
+<p>In the table, Qm.n has m integer bits, including the sign, and n fraction bits.</p>
 <div class="scroll"><table>
 <thead><tr><th>Signal</th><th>Format</th><th>Bits</th><th>Largest value</th></tr></thead>
 <tbody>
@@ -70,7 +67,7 @@
 <tr><td>2·|r|²</td><td>Q12.6</td><td>18</td><td>1582.03</td></tr>
 </tbody></table></div>
 <figure><a href="results/plots/detector_sweep.png"><img loading="lazy" src="results/plots/detector_sweep.png" alt="Packets detected against SINR for floating point, 5-bit and 4-bit inputs."></a>
-<figcaption>Detection rate against SINR, with 3000 packets per point. The fifth input bit closes most of the gap to floating point.</figcaption></figure>
+<figcaption>Detection rate against SINR, with 3000 packets per point. The fifth input bit closes most of the gap to floating point. Select any plot to enlarge it.</figcaption></figure>
 <div class="pair">
 <figure><a href="results/plots/design_rounding.png"><img loading="lazy" src="results/plots/design_rounding.png" alt="Packets detected against the angle of r, for three rounding methods."></a>
 <figcaption>Rounding once, after the sum, works at every frequency offset. Rounding or truncating each product misses more packets at some offsets.</figcaption></figure>
@@ -81,9 +78,7 @@
 
 <section id="cordic">
 <h2>Block 2: rough frequency offset</h2>
-<p>The two radios never run at exactly the same frequency, so the received signal keeps turning. The angle of the detector's <code>r</code> shows how far it turns in 16 samples. CORDIC finds that angle in 7 steps, using only shifts and additions: it turns the point towards the x-axis and adds up the turns.</p>
-<figure class="narrow"><a href="design/diagrams/rough_offset_fxp.png"><img loading="lazy" src="design/diagrams/rough_offset_fxp.png" width="3867" height="3840" alt="Fixed-point rough frequency offset: take r from the detector, repeat one CORDIC step 7 times, then change the sign and divide by 16."></a>
-<figcaption>The block reuses the detector's result, so it needs no multipliers of its own.</figcaption></figure>
+<p>The two radios never run at exactly the same frequency, so the received signal keeps turning. The angle of the detector's <code>r</code> shows how far it turns in 16 samples. CORDIC finds that angle in 7 steps, using only shifts and additions: it turns the point towards the x-axis and adds up the turns. The block reuses the detector's result, so it needs no multipliers of its own. <a href="flow.html#rough-offset">See the block diagram</a>.</p>
 <div class="scroll"><table>
 <thead><tr><th>Signal</th><th>Format</th><th>Bits</th><th>Largest value</th></tr></thead>
 <tbody>
