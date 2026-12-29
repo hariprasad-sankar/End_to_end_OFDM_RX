@@ -62,10 +62,10 @@ All figures are in [`results/plots`](results/plots), and the
 | `sweeps/tracking.py` | BER after each receiver fix |
 | `sweeps/sync.py` | Where the packet start lands, and packet errors against the frequency offset |
 | **`design/`** | **[Design document](design/fixed_point_design.md)** |
-| `design/diagrams/` | Block diagrams as PNG, SVG and editable Excalidraw |
+| `design/diagrams/` | Block diagrams as PNG, SVG and editable Excalidraw; `blocks/` has the inside of each receiver block |
 | **`results/`** | **Output of the sweeps** |
 | `results/plots/` | Figures |
 | `results/data/` | The numbers behind them, as CSV |
-| `index.html` | The project page |
+| `index.html`, `flow.html`, `assets/` | The project page and its interactive flow diagram; the font is [Excalifont](https://plus.excalidraw.com/excalifont) (OFL) |
 | `tests/` | Checks for the link and the fixed-point detector |
 | `matlab/` | Original MATLAB version; run `main.m` from that folder |
