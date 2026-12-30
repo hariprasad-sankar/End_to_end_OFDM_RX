@@ -16,7 +16,7 @@ from pathlib import Path
 import numpy as np
 
 from sweeps.output import RESULTS, save
-from sweeps.plot_style import INK, MUTED, headline, mark, new_figure, style_axes
+from sweeps.plot_style import INK, MUTED, headline, mark, new_figure, save_figure, style_axes
 from sweeps.sinr import DET_WINDOW
 from sweeps.tracking import PairSync
 from wifi_phy import AP, Channel
@@ -89,7 +89,7 @@ def plot(starts, rows, sinr_db, path):
             f" packets have wrong bits at {WORST_KHZ} kHz, not {100 * worst['damaged_before']:.0f}%"
             f" ({sinr_db:g} dB SINR)",
         )
-    fig.savefig(path, dpi=150)
+    save_figure(fig, path, "start", "damaged")
 
 
 def main():

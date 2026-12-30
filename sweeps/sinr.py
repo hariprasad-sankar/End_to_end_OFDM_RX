@@ -18,7 +18,7 @@ from pathlib import Path
 import numpy as np
 
 from sweeps.output import RESULTS, save
-from sweeps.plot_style import FLOAT, FXP5, INK, MUTED, headline, mark, new_figure, style_axes
+from sweeps.plot_style import FLOAT, FXP5, INK, MUTED, headline, mark, new_figure, save_figure, style_axes
 from wifi_phy import AP, STA, Channel
 from wifi_phy.params import ACTIVE_BINS, N_FFT, N_SD
 
@@ -98,7 +98,7 @@ def plot(rows, path):
             ax.set_ylim(-3, 105)
     fine = np.linspace(min(sinr), max(sinr), 200)
     theory = [theory_ber(s) for s in fine]
-    axes[1].plot(fine, theory, color=MUTED, lw=2, ls=":")
+    axes[1].plot(fine, theory, color=MUTED, lw=2, ls=":", label="Theory, ideal receiver")
     axes[1].set_yscale("log")
     axes[1].set_ylim(1e-6, 1.5)
     axes[0].legend(frameon=False, labelcolor=INK, loc="lower right")
@@ -122,7 +122,7 @@ def plot(rows, path):
             mark(axes[2], good, 100 * fxp[good]["per"], f"{100 * fxp[good]['per']:.1f}% lost at {good:g} dB", (20, 45), color)
             headline(fig, f"The full receiver loses under 10% of packets from {good:g} dB SINR up")
     mark(axes[1], 8, theory_ber(8), f"ideal receiver:\n{theory_ber(8):.0e} at 8 dB", (-28, -32), ha="right")
-    fig.savefig(path, dpi=150)
+    save_figure(fig, path, "detected", "ber", "lost")
 
 
 def main():

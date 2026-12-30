@@ -16,7 +16,7 @@ from pathlib import Path
 import numpy as np
 
 from sweeps.output import RESULTS, save
-from sweeps.plot_style import INK, MUTED, headline, mark, new_figure, style_axes
+from sweeps.plot_style import INK, MUTED, headline, mark, new_figure, save_figure, style_axes
 from sweeps.sinr import DET_WINDOW, theory_ber
 from wifi_phy import AP, Channel
 from wifi_phy.params import ACTIVE_BINS, L_SEQ, N_FFT, N_LTS, N_LTS_GUARD, N_SD, N_STS, to_fft_order
@@ -163,7 +163,7 @@ def plot(rows, path):
             f"With all four fixes, {100 * low['damaged_sync']:.0f}% of the detected packets have"
             f" wrong bits at {LOW_SINR} dB, instead of {100 * low['damaged_before']:.0f}%",
         )
-    fig.savefig(path, dpi=150)
+    save_figure(fig, path, "ber", "damaged")
 
 
 def main():

@@ -20,7 +20,7 @@ from pathlib import Path
 import numpy as np
 
 from sweeps.output import RESULTS, save
-from sweeps.plot_style import FLOAT, FXP4, FXP5, INK, MUTED, headline, mark, new_figure, style_axes
+from sweeps.plot_style import FLOAT, FXP4, FXP5, INK, MUTED, headline, mark, new_figure, save_figure, style_axes
 from sweeps.sinr import DET_WINDOW
 from sweeps.sync import SAMPLE_RATE_KHZ, WORST_KHZ
 from wifi_phy import AP, Channel
@@ -205,7 +205,7 @@ def plot_receiver(rows, path):
     gap = max(abs(a["lost"] - b["lost"]) for a, b in zip(of["float"], of["fxp"]))
     finding = "the packet loss is the same" if gap == 0 else f"the packet loss changes by at most {100 * gap:.2f} points"
     headline(fig, f"CORDIC on the detector's r is less accurate, but {finding}")
-    fig.savefig(path, dpi=150)
+    save_figure(fig, path, "error", "lost")
 
 
 # Study: (packets, function returning the rows, function drawing the figure)

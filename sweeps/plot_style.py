@@ -26,6 +26,23 @@ def style_axes(ax, xlabel, title=None):
     ax.spines[["left", "bottom"]].set_color(GRID)
 
 
+def save_figure(fig, path, *panels):
+    """Save the figure. With panel names, also save each panel alone as path_name.png."""
+    fig.savefig(path, dpi=150)
+    if not panels:
+        return
+    axes = list(fig.axes)
+    fig.suptitle("")
+    fig.set_size_inches(9, 5.5)
+    for name, ax in zip(panels, axes, strict=True):
+        for other in axes:
+            other.set_visible(other is ax)
+        ax.set_subplotspec(fig.add_gridspec(1, 1)[0])
+        if ax.get_legend() is None:
+            ax.legend(frameon=False, labelcolor=INK, loc="best")
+        fig.savefig(path.with_name(f"{path.stem}_{name}.png"), dpi=150)
+
+
 def headline(fig, text):
     """Put the main finding above the figure."""
     fig.suptitle(text, color=INK, fontsize=13, fontweight="bold", x=0.01, ha="left")
