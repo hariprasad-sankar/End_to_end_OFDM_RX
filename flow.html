@@ -8,7 +8,7 @@
 <link rel="stylesheet" href="assets/site.css">
 <link rel="preload" href="assets/Excalifont.woff2" as="font" type="font/woff2" crossorigin>
 </head>
-<body>
+<body class="wide">
 <nav><div>
   <a href="index.html">Overview</a>
   <a href="flow.html" aria-current="page">Flow diagram</a>
@@ -17,60 +17,15 @@
 <main>
 <header>
   <h1>Flow diagram</h1>
-  <p class="lead">From received samples to bits. Select a block to see what is inside.</p>
+  <p class="lead">From received samples to bits. Click a block to open it in place.</p>
 </header>
 <div class="frame" id="frame">
   <div class="bar" id="bar" hidden>
-    <button type="button" id="simple" aria-pressed="true">Simple</button>
-    <button type="button" id="full" aria-pressed="false">Full diagram</button>
-    <button type="button" id="back" hidden>← All blocks</button>
-    <button type="button" id="prev" class="push" hidden>← Previous</button>
-    <button type="button" id="next" hidden>Next →</button>
-    <div class="key" id="key"><span><i class="sts"></i>uses the STS</span><span><i class="lts"></i>uses the LTS</span><span><i class="data"></i>uses the data</span><span><i class="all"></i>every sample</span></div>
+    <button type="button" id="back" hidden>← Whole diagram</button>
+    <div class="key"><span><i class="sts"></i>uses the STS</span><span><i class="lts"></i>uses the LTS</span><span><i class="data"></i>uses the data</span><span><i class="all"></i>every sample</span></div>
   </div>
-  <div class="stage" id="stage">
-  <div class="chain-wrap" id="overview">
-    <section class="part">
-      <h2>1. Find the packet</h2>
-      <ol class="chain">
-        <li class="sig">received<br>samples</li>
-        <li class="step"><a class="sts" href="#agc">AGC</a></li>
-        <li class="step"><a class="sts" href="#packet-detection">packet<br>detection<small>fixed point</small></a></li>
-        <li class="sig">detected,<br>r[n]</li>
-      </ol>
-    </section>
-    <section class="part">
-      <h2>2. Rough correction, then the exact start</h2>
-      <ol class="chain">
-        <li class="sig">x[n], r[n]</li>
-        <li class="step"><a class="sts" href="#rough-offset">rough<br>offset<small>fixed point</small></a></li>
-        <li class="step"><a class="all" href="#rough-correction">rough<br>correction</a></li>
-        <li class="step"><a class="lts" href="#fine-sync">fine sync</a></li>
-        <li class="sig">u[n],<br>start</li>
-      </ol>
-    </section>
-    <section class="part">
-      <h2>3. Fine correction and channel</h2>
-      <ol class="chain">
-        <li class="sig">u[n]</li>
-        <li class="step"><a class="lts" href="#fine-offset">fine<br>offset</a></li>
-        <li class="step"><a class="all" href="#fine-correction">fine<br>correction</a></li>
-        <li class="step"><a class="lts" href="#channel-estimate">channel<br>estimate</a></li>
-        <li class="sig">y[n],<br>H[k]</li>
-      </ol>
-    </section>
-    <section class="part">
-      <h2>4. Decode the data symbols</h2>
-      <ol class="chain">
-        <li class="sig">y[n], H[k]</li>
-        <li class="step"><a class="data" href="#fft">remove CP,<br>FFT</a></li>
-        <li class="step"><a class="data" href="#equalizer">equalizer</a></li>
-        <li class="step"><a class="data" href="#pilot-tracking">pilot<br>tracking</a></li>
-        <li class="step"><a class="data" href="#bit-decision">bit<br>decision</a></li>
-        <li class="sig">bits</li>
-      </ol>
-    </section>
-  </div>
+  <div class="stage" id="stage"><img src="design/diagrams/receiver_block_diagram.svg" width="1051" height="1020" alt="The whole receiver, with every block and signal."></div>
+  <div class="notes" id="notes">
   <article class="block" id="agc">
     <h2 tabindex="-1">AGC <span>floating point</span></h2>
     <p>Brings every packet to the same level, so the fixed-point blocks after it can use a fixed range. This AGC is ideal: it is told where the STS is.</p>
@@ -145,98 +100,10 @@
     <div class="drawing"><img src="design/diagrams/blocks/bit-decision.svg" width="995" height="140" alt="Inside the block: bit decision"></div>
     <dl class="io"><dt>In</dt><dd>S[k], turned back</dd><dt>Out</dt><dd>48 bits per symbol</dd></dl>
   </article>
-  <article class="block" id="everything">
-    <div class="drawing"><img src="design/diagrams/receiver_block_diagram.svg" width="1051" height="1020" alt="The whole receiver, with every block and signal."></div>
-  </article>
   </div>
 </div>
 <footer>The <a href="https://github.com/hariprasad-sankar/End_to_end_OFDM_RX/blob/main/design/fixed_point_design.md">design document</a> has the reasoning behind each block. The code is in <a href="https://github.com/hariprasad-sankar/End_to_end_OFDM_RX/blob/main/wifi_phy/receiver.py"><code>wifi_phy/receiver.py</code></a>.</footer>
 </main>
-<script>
-// Without JavaScript, the page shows the simple diagram and every block below it.
-const $ = id => document.getElementById(id);
-const frame = $("frame"), stage = $("stage"), overview = $("overview");
-const panels = [...stage.querySelectorAll(".block")];
-const links = [...overview.querySelectorAll(".step a")];
-const order = links.map(a => a.hash.slice(1));
-const calm = matchMedia("(prefers-reduced-motion: reduce)");
-let current = "", run = 0;
-document.documentElement.classList.add("js");
-$("bar").hidden = false;
-
-function show(id) {
-  overview.hidden = id !== "";
-  panels.forEach(p => p.hidden = p.id !== id);
-  const block = order.includes(id);
-  for (const name of ["back", "prev", "next"]) $(name).hidden = !block;
-  for (const name of ["simple", "full", "key"]) $(name).hidden = block;
-  $("simple").setAttribute("aria-pressed", id === "");
-  $("full").setAttribute("aria-pressed", id === "everything");
-  $("prev").disabled = id === order[0];
-  $("next").disabled = id === order[order.length - 1];
-  current = id;
-}
-
-// Where a block sits inside the stage, while the simple diagram is visible
-function place(link) {
-  const a = link.getBoundingClientRect(), s = stage.getBoundingClientRect();
-  return { left: a.left - s.left + "px", top: a.top - s.top + "px", width: a.width + "px", height: a.height + "px" };
-}
-
-// Grow a block until it fills the frame, or shrink it back
-async function morph(from, to) {
-  const mine = ++run, opening = from === "";
-  const link = links[order.indexOf(opening ? to : from)];
-  const before = stage.offsetHeight;
-  if (!opening) show(to);
-  const small = place(link);
-  if (opening) show(to);
-  const after = stage.offsetHeight;
-  const big = h => ({ left: "0px", top: "0px", width: stage.clientWidth + "px", height: h + "px" });
-  const ghost = document.createElement("div");
-  ghost.className = "ghost " + link.className;
-  stage.append(ghost);
-  const view = opening ? $(to) : overview;
-  const timing = { duration: 380, easing: "cubic-bezier(.3,.7,.2,1)", fill: "both" };
-  const moves = [
-    ghost.animate(opening ? [small, big(after)] : [big(before), small], timing),
-    stage.animate([{ height: before + "px" }, { height: after + "px" }], timing),
-    view.animate([{ opacity: 0 }, { opacity: opening ? 0 : 1 }], timing),
-  ];
-  await Promise.allSettled(moves.map(m => m.finished));
-  moves.slice(1).forEach(m => m.cancel());
-  if (opening && mine === run) view.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 180 });
-  await ghost.animate([{ opacity: 1 }, { opacity: 0 }], 180).finished;
-  ghost.remove();
-}
-
-function go(id, remember = true) {
-  if (id === current) return;
-  const from = current;
-  if (remember) history.pushState(null, "", id ? "#" + id : location.pathname + location.search);
-  stage.querySelectorAll(".ghost").forEach(g => g.remove());
-  const growing = (from === "" && order.includes(id)) || (id === "" && order.includes(from));
-  if (growing && !calm.matches) morph(from, id); else show(id);
-  const bar = document.querySelector("nav").offsetHeight;
-  if (frame.getBoundingClientRect().top < bar) scrollTo({ top: frame.offsetTop - bar - 12, behavior: "instant" });
-  if (order.includes(id)) $(id).querySelector("h2").focus({ preventScroll: true });
-  else if (order.includes(from)) links[order.indexOf(from)].focus({ preventScroll: true });
-}
-
-const wanted = () => panels.some(p => p.id === location.hash.slice(1)) ? location.hash.slice(1) : "";
-links.forEach(a => a.addEventListener("click", e => {
-  if (e.ctrlKey || e.metaKey || e.shiftKey) return;
-  e.preventDefault();
-  go(a.hash.slice(1));
-}));
-$("back").onclick = () => go("");
-$("simple").onclick = () => go("");
-$("full").onclick = () => go("everything");
-$("prev").onclick = () => go(order[order.indexOf(current) - 1]);
-$("next").onclick = () => go(order[order.indexOf(current) + 1]);
-addEventListener("keydown", e => { if (e.key === "Escape" && current) go(""); });
-addEventListener("popstate", () => go(wanted(), false));
-show(wanted());
-</script>
+<script src="assets/flow.js"></script>
 </body>
 </html>
